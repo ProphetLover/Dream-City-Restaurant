@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>مطعم دريم سيتي | Dream City Restaurant</title>
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=Tajawal:wght@300;400;500;700;900&family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<!-- Supabase JS CDN -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- Dream Supabase Config, Auth, and DB CRUD -->
+<script src="js/supabase-config.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/supabase-db.js"></script>
 <style>
 :root {
   --orange: #E85D04;
@@ -463,14 +469,14 @@ footer{
 }
 .footer-inner{max-width:1400px;margin:0 auto;}
 .footer-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:clamp(24px,5vw,48px);margin-bottom:32px;}
-.footer-brand .logo-wrap{
+.logo-wrap, .footer-brand .logo-wrap{
   width:70px;height:70px;border-radius:50%;
   border:3px solid var(--orange);
   box-shadow:0 0 0 3px var(--green-light);
   background:#fff;display:flex;align-items:center;justify-content:center;
   overflow:hidden;margin-bottom:14px;
 }
-.footer-brand .logo-wrap img{width:100%;height:100%;object-fit:contain;}
+.logo-wrap img, .footer-brand .logo-wrap img{width:100%;height:100%;object-fit:contain;}
 .footer-brand p{font-size:0.83rem;opacity:0.7;line-height:1.8;max-width:300px;}
 .footer-col h4{color:var(--orange);font-size:0.95rem;font-weight:800;margin-bottom:14px;}
 .footer-col a{display:block;color:rgba(255,255,255,0.7);text-decoration:none;font-size:0.82rem;margin-bottom:7px;transition:var(--transition);}
@@ -1212,13 +1218,23 @@ const categories=[
   {id:'drinks',arName:'مشروبات',enName:'Drinks',icon:'🥤'},
 ];
 
+
 // LOGO
 function setAllLogos(src){
-  ['nav-logo-img','hero-logo-img','footer-logo-img','logo-modal-preview'].forEach(id=>{
+  ['nav-logo-img','hero-logo-img','footer-logo-img','logo-modal-preview','login-logo-img'].forEach(id=>{
     const el=document.getElementById(id);if(el)el.src=src;
   });
 }
-function loadLogo(){setAllLogos(localStorage.getItem('dc_logo')||LOGO_DEFAULT);}
+async function loadLogo(){
+  let logo = null;
+  if(window.DreamDB && window.DreamDB.getSetting){
+    logo = await window.DreamDB.getSetting('dc_logo', null);
+  }
+  if(!logo){
+    logo = localStorage.getItem('dc_logo') || LOGO_DEFAULT;
+  }
+  setAllLogos(logo);
+}
 function openLogoModal(){document.getElementById('logo-modal').classList.add('open');}
 function closeLogoModal(){document.getElementById('logo-modal').classList.remove('open');tempLogoSrc='';}
 function previewLogoUpload(e){
@@ -1387,12 +1403,142 @@ function renderGallery(){
   observeAnims();
 }
 
-// ADMIN
-function toggleAdmin(){
+// ADMIN LOGIN & AUTHENTICATION
+function renderLoginForm() {
+  const lang = getLang();
+  const tabsContainer = document.querySelector('.admin-tabs');
+  if (tabsContainer) tabsContainer.style.display = 'none';
+
+  const el = document.getElementById('admin-content');
+  el.innerHTML = `
+    <div style="padding: 30px 20px; max-width: 400px; margin: 0 auto; text-align: center;">
+      <div style="margin-bottom: 24px;">
+        <div class="logo-wrap" style="width: 80px; height: 80px; border-radius: 50%; border: 3px solid var(--orange); box-shadow: 0 0 0 3px var(--green-light); background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; margin: 0 auto 16px;">
+          <img id="login-logo-img" src="" alt="Logo" style="width: 100%; height: 100%; object-fit: contain;">
+        </div>
+        <h3 style="font-size: 1.3rem; font-weight: 800; color: var(--green);">
+          ${lang==='ar'?'لوحة تحكم المشرفين':'Admin Dashboard'}
+        </h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 6px;">
+          ${lang==='ar'?'الرجاء تسجيل الدخول للوصول إلى لوحة الإدارة':'Please sign in to access admin panel'}
+        </p>
+      </div>
+
+      <form id="admin-login-form" onsubmit="handleAdminLogin(event)" style="text-align: left; ${lang==='ar'?'direction: rtl; text-align: right;':''}">
+        <div class="form-group" style="margin-bottom: 16px;">
+          <label style="display: block; font-size: 0.85rem; font-weight: 700; margin-bottom: 6px; color: var(--text-primary);">
+            ${lang==='ar'?'البريد الإلكتروني':'Email Address'}
+          </label>
+          <input type="email" id="admin-login-email" required placeholder="admin@dreamcity.com" style="width: 100%; padding: 12px; border-radius: 10px; border: 2px solid var(--border); background: var(--bg); color: var(--text-primary); font-size: 0.95rem; outline: none;">
+        </div>
+
+        <div class="form-group" style="margin-bottom: 20px;">
+          <label style="display: block; font-size: 0.85rem; font-weight: 700; margin-bottom: 6px; color: var(--text-primary);">
+            ${lang==='ar'?'كلمة المرور':'Password'}
+          </label>
+          <input type="password" id="admin-login-password" required placeholder="••••••••" style="width: 100%; padding: 12px; border-radius: 10px; border: 2px solid var(--border); background: var(--bg); color: var(--text-primary); font-size: 0.95rem; outline: none;">
+        </div>
+
+        <div id="admin-auth-error" style="color: #e74c3c; font-size: 0.85rem; margin-bottom: 16px; display: none; padding: 10px; background: rgba(231, 76, 60, 0.1); border-radius: 8px;"></div>
+
+        <button type="submit" id="admin-login-btn" class="btn-save" style="width: 100%; padding: 13px; font-size: 1rem; font-weight: 800; border-radius: 10px; cursor: pointer; background: var(--green); color: #fff; border: none;">
+          ${lang==='ar'?'تسجيل الدخول':'Sign In'}
+        </button>
+      </form>
+    </div>
+  `;
+
+  if (typeof loadLogo === 'function') {
+    loadLogo();
+  }
+}
+
+async function handleAdminLogin(event) {
+  event.preventDefault();
+  const lang = getLang();
+  const email = document.getElementById('admin-login-email').value.trim();
+  const password = document.getElementById('admin-login-password').value;
+  const errorDiv = document.getElementById('admin-auth-error');
+  const submitBtn = document.getElementById('admin-login-btn');
+
+  errorDiv.style.display = 'none';
+  submitBtn.disabled = true;
+  submitBtn.textContent = lang==='ar'?'جاري تسجيل الدخول...':'Signing in...';
+
+  try {
+    await DreamAuth.login(email, password);
+    showToast(lang==='ar'?'✅ تم تسجيل الدخول بنجاح':'✅ Successfully signed in');
+    
+    document.body.classList.add('admin-mode');
+    const tabsContainer = document.querySelector('.admin-tabs');
+    if (tabsContainer) tabsContainer.style.display = 'flex';
+
+    const p = document.getElementById('admin-panel');
+    const header = p.querySelector('.admin-header');
+    if(!header.querySelector('.btn-logout')){
+      const btn=document.createElement('button');
+      btn.className='btn-logout';
+      btn.innerHTML='🚪';
+      btn.style.cssText='background:transparent;border:none;color:#fff;cursor:pointer;margin-right:10px';
+      btn.onclick=handleLogout;
+      header.insertBefore(btn, header.querySelector('.admin-close'));
+    }
+
+    currentAdminTab = 'menu';
+    document.querySelectorAll('.admin-tab').forEach(t=>t.classList.remove('active'));
+    const menuTab = document.getElementById('tab-menu');
+    if(menuTab) menuTab.classList.add('active');
+
+    renderAdminContent();
+    renderGallery();
+  } catch (err) {
+    console.error('Login error:', err);
+    errorDiv.textContent = err.message || (lang==='ar'?'فشل تسجيل الدخول.':'Authentication failed.');
+    errorDiv.style.display = 'block';
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = lang==='ar'?'تسجيل الدخول':'Sign In';
+  }
+}
+
+async function toggleAdmin(){
   const p=document.getElementById('admin-panel');const ov=document.getElementById('overlay');
   const open=p.classList.toggle('open');ov.classList.toggle('active',open);
-  document.body.classList.toggle('admin-mode',open);
-  if(open){renderAdminContent();renderGallery();}
+  
+  if(open){
+    const authenticated = await DreamAuth.isAuthenticated();
+    const header = p.querySelector('.admin-header');
+    const tabsContainer = p.querySelector('.admin-tabs');
+    
+    if(authenticated){
+      document.body.classList.add('admin-mode');
+      if(tabsContainer) tabsContainer.style.display = 'flex';
+      if(!header.querySelector('.btn-logout')){
+        const btn=document.createElement('button');
+        btn.className='btn-logout';
+        btn.innerHTML='🚪';
+        btn.style.cssText='background:transparent;border:none;color:#fff;cursor:pointer;margin-right:10px';
+        btn.onclick=handleLogout;
+        header.insertBefore(btn, header.querySelector('.admin-close'));
+      }
+      renderAdminContent();
+      renderGallery();
+    } else {
+      document.body.classList.remove('admin-mode');
+      if(tabsContainer) tabsContainer.style.display = 'none';
+      const btn=header.querySelector('.btn-logout');
+      if(btn) btn.remove();
+      renderLoginForm();
+    }
+  } else {
+    document.body.classList.remove('admin-mode');
+  }
+}
+
+async function handleLogout(){
+  await DreamAuth.logout();
+  toggleAdmin(); // close
+  showToast('Logged out');
 }
 function switchAdminTab(tab){
   currentAdminTab=tab;
@@ -1535,13 +1681,43 @@ function adminPreviewLogo(e){
   const f=e.target.files[0];if(!f)return;
   const r=new FileReader();r.onload=ev=>{adminTempLogo=ev.target.result;const p=document.getElementById('admin-logo-preview');if(p)p.src=adminTempLogo;};r.readAsDataURL(f);
 }
-function adminSaveLogo(){
+async function adminSaveLogo(){
+  if(!(await DreamAuth.isAuthenticated())){showToast(getLang()==='ar'?'⚠️ مطلوب تسجيل الدخول':'⚠️ Authentication required');return;}
   if(!adminTempLogo){showToast(getLang()==='ar'?'اختر صورة أولاً':'Choose an image first');return;}
-  localStorage.setItem('dc_logo',adminTempLogo);setAllLogos(adminTempLogo);showToast(getLang()==='ar'?'✅ تم حفظ الشعار':'✅ Logo saved');adminTempLogo='';
+  let finalLogo = adminTempLogo;
+  if(window.DreamDB && window.DreamDB.uploadImage){
+    const file = document.getElementById('admin-logo-file').files[0];
+    if(file){
+      const uploaded = await window.DreamDB.uploadImage(file, 'restaurant-media');
+      if(uploaded) finalLogo = uploaded;
+    }
+  }
+  localStorage.setItem('dc_logo',finalLogo);
+  if(window.DreamDB && window.DreamDB.saveSetting){
+    await window.DreamDB.saveSetting('dc_logo', finalLogo);
+  }
+  setAllLogos(finalLogo);
+  showToast(getLang()==='ar'?'✅ تم حفظ الشعار':'✅ Logo saved');
+  adminTempLogo='';
 }
-function resetLogo(){localStorage.removeItem('dc_logo');setAllLogos(LOGO_DEFAULT);renderAdminContent();showToast(getLang()==='ar'?'🔄 تم إعادة تعيين الشعار':'🔄 Logo reset');}
+async function resetLogo(){
+  if(!(await DreamAuth.isAuthenticated())){showToast(getLang()==='ar'?'⚠️ مطلوب تسجيل الدخول':'⚠️ Authentication required');return;}
+  localStorage.removeItem('dc_logo');
+  if(window.DreamDB && window.DreamDB.saveSetting){
+    await window.DreamDB.saveSetting('dc_logo', LOGO_DEFAULT);
+  }
+  setAllLogos(LOGO_DEFAULT);
+  renderAdminContent();
+  showToast(getLang()==='ar'?'🔄 تم إعادة تعيين الشعار':'🔄 Logo reset');
+}
 
-function saveNewItem(){
+async function saveNewItem(){
+  const session = await DreamAuth.getSession();
+  console.log('Session check in saveNewItem:', session);
+  if(!session){
+    showToast(getLang()==='ar'?'⚠️ مطلوب تسجيل الدخول':'⚠️ Authentication required');
+    return;
+  }
   const lang=getLang();
   const nameAr=document.getElementById('fi-nameAr').value.trim();
   const nameEn=document.getElementById('fi-nameEn').value.trim();
@@ -1552,16 +1728,37 @@ function saveNewItem(){
   const badge=document.getElementById('fi-badge').value;
   const imgFile=document.getElementById('fi-img').files[0];
   if(!nameAr||!nameEn||!price||!cat){showToast(lang==='ar'?'⚠️ أكمل الحقول المطلوبة':'⚠️ Fill required fields');return;}
-  const doSave=(imgSrc)=>{
-    menuItems.push({id:Date.now(),nameAr,nameEn,price,category:cat,badge,descAr,descEn,img:imgSrc});
+  
+  let imgSrc = '';
+  try {
+    if(imgFile && window.DreamDB && window.DreamDB.uploadImage){
+      imgSrc = await window.DreamDB.uploadImage(imgFile, 'restaurant-media');
+    } else if(imgFile) {
+      imgSrc = await new Promise((resolve)=>{const r=new FileReader();r.onload=ev=>resolve(ev.target.result);r.readAsDataURL(imgFile);});
+    }
+
+    const newItem={id:Date.now(),nameAr,nameEn,price,category:cat,badge,descAr,descEn,img:imgSrc};
+    
+    if(window.DreamDB && window.DreamDB.saveMenuItem){
+      await window.DreamDB.saveMenuItem(newItem);
+    }
+    menuItems.push(newItem);
     localStorage.setItem('dc_menu',JSON.stringify(menuItems));
-    renderMenu();renderAdminContent();showToast(lang==='ar'?'✅ تمت إضافة الصنف':'✅ Item added');
-  };
-  if(imgFile){const r=new FileReader();r.onload=ev=>doSave(ev.target.result);r.readAsDataURL(imgFile);}else doSave('');
+    renderMenu();renderAdminContent();
+    showToast(lang==='ar'?'✅ تمت إضافة الصنف إلى Supabase':'✅ Item added to Supabase');
+  } catch (err) {
+    console.error('saveNewItem Supabase error:', err);
+    showToast((lang==='ar'?'❌ خطأ في الحفظ: ':'❌ Save error: ') + (err.message || err));
+  }
 }
 function startEditItem(id){editingItemId=id;renderAdminContent();setTimeout(()=>{const m=menuItems.find(x=>x.id===id);if(m){const s=document.getElementById('fi-cat');if(s)s.value=m.category;}},100);}
 function cancelEdit(){editingItemId=null;renderAdminContent();}
-function saveEditItem(){
+async function saveEditItem(){
+  const session = await DreamAuth.getSession();
+  if(!session){
+    showToast(getLang()==='ar'?'⚠️ مطلوب تسجيل الدخول':'⚠️ Authentication required');
+    return;
+  }
   const lang=getLang();const item=menuItems.find(m=>m.id===editingItemId);if(!item)return;
   const nameAr=document.getElementById('fi-nameAr').value.trim();
   const nameEn=document.getElementById('fi-nameEn').value.trim();
@@ -1572,50 +1769,91 @@ function saveEditItem(){
   const badge=document.getElementById('fi-badge').value;
   const imgFile=document.getElementById('fi-img').files[0];
   if(!nameAr||!nameEn||!price){showToast(lang==='ar'?'⚠️ أكمل الحقول':'⚠️ Fill fields');return;}
-  const doSave=(imgSrc)=>{
+
+  try {
+    let imgSrc = '';
+    if(imgFile && window.DreamDB && window.DreamDB.uploadImage){
+      imgSrc = await window.DreamDB.uploadImage(imgFile, 'restaurant-media');
+    } else if(imgFile) {
+      imgSrc = await new Promise((resolve)=>{const r=new FileReader();r.onload=ev=>resolve(ev.target.result);r.readAsDataURL(imgFile);});
+    }
+
     item.nameAr=nameAr;item.nameEn=nameEn;item.price=price;
     item.category=cat;item.descAr=descAr;item.descEn=descEn;item.badge=badge;
     if(imgSrc)item.img=imgSrc;
+
+    if(window.DreamDB && window.DreamDB.saveMenuItem){
+      await window.DreamDB.saveMenuItem(item);
+    }
     localStorage.setItem('dc_menu',JSON.stringify(menuItems));
-    editingItemId=null;renderMenu();renderAdminContent();showToast(lang==='ar'?'✅ تم حفظ التعديل':'✅ Edit saved');
-  };
-  if(imgFile){const r=new FileReader();r.onload=ev=>doSave(ev.target.result);r.readAsDataURL(imgFile);}else doSave('');
+    editingItemId=null;renderMenu();renderAdminContent();
+    showToast(lang==='ar'?'✅ تم حفظ التعديل في Supabase':'✅ Edit saved in Supabase');
+  } catch (err) {
+    console.error('saveEditItem Supabase error:', err);
+    showToast((lang==='ar'?'❌ خطأ في الحفظ: ':'❌ Save error: ') + (err.message || err));
+  }
 }
-function deleteMenuItem(id){
+async function deleteMenuItem(id){
   const lang=getLang();
   if(!confirm(lang==='ar'?'هل أنت متأكد من الحذف؟':'Confirm delete?'))return;
   menuItems=menuItems.filter(m=>m.id!==id);
   localStorage.setItem('dc_menu',JSON.stringify(menuItems));
+  if(window.DreamDB && window.DreamDB.deleteMenuItem){
+    await window.DreamDB.deleteMenuItem(id);
+  }
   renderMenu();renderAdminContent();showToast(lang==='ar'?'🗑️ تم الحذف':'🗑️ Deleted');
 }
-function addGalleryImage(e){
+async function addGalleryImage(e){
+  if(!(await DreamAuth.isAuthenticated())){showToast(getLang()==='ar'?'⚠️ مطلوب تسجيل الدخول':'⚠️ Authentication required');return;}
   const f=e.target.files[0];if(!f)return;const lang=getLang();
-  const r=new FileReader();r.onload=ev=>{
-    galleryItems.unshift({id:Date.now(),src:ev.target.result,captionAr:'صورة جديدة',captionEn:'New Photo'});
-    localStorage.setItem('dc_gallery',JSON.stringify(galleryItems));
-    renderGallery();showToast(lang==='ar'?'✅ تمت إضافة الصورة':'✅ Photo added');
-  };r.readAsDataURL(f);
+  let imgSrc = '';
+  if(window.DreamDB && window.DreamDB.uploadImage){
+    imgSrc = await window.DreamDB.uploadImage(f, 'restaurant-media');
+  } else {
+    imgSrc = await new Promise((resolve)=>{const r=new FileReader();r.onload=ev=>resolve(ev.target.result);r.readAsDataURL(f);});
+  }
+  const newGalleryItem={id:Date.now(),src:imgSrc,captionAr:'صورة جديدة',captionEn:'New Photo'};
+  galleryItems.unshift(newGalleryItem);
+  localStorage.setItem('dc_gallery',JSON.stringify(galleryItems));
+  if(window.DreamDB && window.DreamDB.saveGalleryItem){
+    await window.DreamDB.saveGalleryItem(newGalleryItem);
+  }
+  renderGallery();showToast(lang==='ar'?'✅ تمت إضافة الصورة':'✅ Photo added');
 }
-function saveGalleryItem(){
+async function saveGalleryItem(){
+  if(!(await DreamAuth.isAuthenticated())){showToast(getLang()==='ar'?'⚠️ مطلوب تسجيل الدخول':'⚠️ Authentication required');return;}
   const lang=getLang();const imgFile=document.getElementById('gi-img').files[0];
   const capAr=document.getElementById('gi-capAr').value.trim()||'صورة جديدة';
   const capEn=document.getElementById('gi-capEn').value.trim()||'New Photo';
   if(!imgFile){showToast(lang==='ar'?'اختر صورة':'Choose image');return;}
-  const r=new FileReader();r.onload=ev=>{
-    galleryItems.unshift({id:Date.now(),src:ev.target.result,captionAr:capAr,captionEn:capEn});
-    localStorage.setItem('dc_gallery',JSON.stringify(galleryItems));
-    renderGallery();renderAdminContent();showToast(lang==='ar'?'✅ تمت إضافة الصورة':'✅ Photo added');
-  };r.readAsDataURL(imgFile);
+  let imgSrc = '';
+  if(window.DreamDB && window.DreamDB.uploadImage){
+    imgSrc = await window.DreamDB.uploadImage(imgFile, 'restaurant-media');
+  } else {
+    imgSrc = await new Promise((resolve)=>{const r=new FileReader();r.onload=ev=>resolve(ev.target.result);r.readAsDataURL(imgFile);});
+  }
+  const newGalleryItem={id:Date.now(),src:imgSrc,captionAr:capAr,captionEn:capEn};
+  galleryItems.unshift(newGalleryItem);
+  localStorage.setItem('dc_gallery',JSON.stringify(galleryItems));
+  if(window.DreamDB && window.DreamDB.saveGalleryItem){
+    await window.DreamDB.saveGalleryItem(newGalleryItem);
+  }
+  renderGallery();renderAdminContent();showToast(lang==='ar'?'✅ تمت إضافة الصورة':'✅ Photo added');
 }
-function deleteGalleryItem(id){
+async function deleteGalleryItem(id){
+  if(!(await DreamAuth.isAuthenticated())){showToast(getLang()==='ar'?'⚠️ مطلوب تسجيل الدخول':'⚠️ Authentication required');return;}
   const lang=getLang();
   if(!confirm(lang==='ar'?'حذف الصورة؟':'Delete photo?'))return;
   galleryItems=galleryItems.filter(g=>g.id!==id);
   localStorage.setItem('dc_gallery',JSON.stringify(galleryItems));
+  if(window.DreamDB && window.DreamDB.deleteGalleryItem){
+    await window.DreamDB.deleteGalleryItem(id);
+  }
   renderGallery();if(currentAdminTab==='gallery')renderAdminContent();
   showToast(lang==='ar'?'🗑️ تم حذف الصورة':'🗑️ Photo deleted');
 }
-function saveOffer(){
+async function saveOffer(){
+  if(!(await DreamAuth.isAuthenticated())){showToast(getLang()==='ar'?'⚠️ مطلوب تسجيل الدخول':'⚠️ Authentication required');return;}
   const lang=getLang();
   const disc=document.getElementById('oi-disc').value.trim();
   const titleAr=document.getElementById('oi-titleAr').value.trim();
@@ -1624,17 +1862,27 @@ function saveOffer(){
   const subEn=document.getElementById('oi-subEn').value.trim();
   const imgFile=document.getElementById('oi-img').files[0];
   if(!disc||!titleAr||!titleEn){showToast(lang==='ar'?'⚠️ أكمل الحقول':'⚠️ Fill fields');return;}
-  const doSave=(imgSrc)=>{
-    offersData.push({id:Date.now(),discount:disc,titleAr,titleEn,subAr:subAr||'',subEn:subEn||'',img:imgSrc});
-    localStorage.setItem('dc_offers',JSON.stringify(offersData));
-    renderOffers();renderAdminContent();showToast(lang==='ar'?'✅ تمت إضافة العرض':'✅ Offer added');
-  };
-  if(imgFile){const r=new FileReader();r.onload=ev=>doSave(ev.target.result);r.readAsDataURL(imgFile);}
-  else doSave('https://images.unsplash.com/photo-1544025162-d76694265947?w=600');
+  let imgSrc = 'https://images.unsplash.com/photo-1544025162-d76694265947?w=600';
+  if(imgFile && window.DreamDB && window.DreamDB.uploadImage){
+    imgSrc = await window.DreamDB.uploadImage(imgFile, 'restaurant-media');
+  } else if(imgFile) {
+    imgSrc = await new Promise((resolve)=>{const r=new FileReader();r.onload=ev=>resolve(ev.target.result);r.readAsDataURL(imgFile);});
+  }
+  const newOffer={id:Date.now(),discount:disc,titleAr,titleEn,subAr:subAr||'',subEn:subEn||'',img:imgSrc};
+  offersData.push(newOffer);
+  localStorage.setItem('dc_offers',JSON.stringify(offersData));
+  if(window.DreamDB && window.DreamDB.saveOffer){
+    await window.DreamDB.saveOffer(newOffer);
+  }
+  renderOffers();renderAdminContent();showToast(lang==='ar'?'✅ تمت إضافة العرض':'✅ Offer added');
 }
-function deleteOffer(id){
+async function deleteOffer(id){
+  if(!(await DreamAuth.isAuthenticated())){showToast(getLang()==='ar'?'⚠️ مطلوب تسجيل الدخول':'⚠️ Authentication required');return;}
   offersData=offersData.filter(o=>o.id!==id);
   localStorage.setItem('dc_offers',JSON.stringify(offersData));
+  if(window.DreamDB && window.DreamDB.deleteOffer){
+    await window.DreamDB.deleteOffer(id);
+  }
   renderOffers();renderAdminContent();showToast(getLang()==='ar'?'🗑️ تم الحذف':'🗑️ Deleted');
 }
 
@@ -1677,7 +1925,7 @@ function createParticles(){
   }
 }
 
-function init(){
+async function init(){
   const savedTheme=localStorage.getItem('dc_theme')||'light';
   const savedLang=localStorage.getItem('dc_lang')||'ar';
   document.documentElement.setAttribute('data-theme',savedTheme);
@@ -1685,6 +1933,25 @@ function init(){
   document.documentElement.setAttribute('dir',savedLang==='ar'?'rtl':'ltr');
   document.getElementById('theme-icon').textContent=savedTheme==='dark'?'☀️':'🌙';
   document.getElementById('lang-label').textContent=savedLang==='ar'?'EN':'AR';
+  
+  if(window.DreamDB){
+    if(window.DreamDB.syncCategories){
+      await window.DreamDB.syncCategories(categories);
+    }
+    if(window.DreamDB.getMenu){
+      menuItems = await window.DreamDB.getMenu(defaultMenu);
+      localStorage.setItem('dc_menu', JSON.stringify(menuItems));
+    }
+    if(window.DreamDB.getOffers){
+      offersData = await window.DreamDB.getOffers(defaultOffers);
+      localStorage.setItem('dc_offers', JSON.stringify(offersData));
+    }
+    if(window.DreamDB.getGallery){
+      galleryItems = await window.DreamDB.getGallery(defaultGallery);
+      localStorage.setItem('dc_gallery', JSON.stringify(galleryItems));
+    }
+  }
+
   loadLogo();
   renderCategories();renderMenu();renderOffers();renderGallery();
   updateCartBadge();createParticles();observeAnims();
