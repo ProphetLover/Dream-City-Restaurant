@@ -1228,9 +1228,15 @@ function setAllLogos(src){
 async function loadLogo(){
   let logo = null;
   if(window.DreamDB && window.DreamDB.getSetting){
-    logo = await window.DreamDB.getSetting('dc_logo', null);
+    try {
+      logo = await window.DreamDB.getSetting('dc_logo', null);
+    } catch (e) {
+      console.error('Error loading logo from Supabase:', e);
+    }
   }
-  if(!logo){
+  if(logo){
+    localStorage.setItem('dc_logo', logo);
+  } else {
     logo = localStorage.getItem('dc_logo') || LOGO_DEFAULT;
   }
   setAllLogos(logo);
