@@ -180,7 +180,7 @@ window.DreamDB = {
     const configured = window.DreamSupabase && window.DreamSupabase.isConfigured && window.DreamSupabase.isConfigured();
     if (!configured || !supabase) return defaultValue;
     try {
-      const { data, error } = await supabase.from('settings').select('value').eq('key', k).single();
+      const { data, error } = await supabase.from('settings').select('value').eq('key', k).maybeSingle();
       if (error || !data) return defaultValue;
       return data.value;
     } catch (err) {

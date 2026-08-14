@@ -1237,7 +1237,7 @@ async function loadLogo(){
   if(logo){
     localStorage.setItem('dc_logo', logo);
   } else {
-    logo = localStorage.getItem('dc_logo') || LOGO_DEFAULT;
+    logo = '';
   }
   setAllLogos(logo);
 }
